@@ -2,11 +2,15 @@
 // Phases (one run each; stateless re-entry by chat id):
 //   1 load    - G1: probe installed, zero console/page errors, no pending UI
 //   2 turn    - start a lesson turn via POST /api/chat, wait for settle
-//   3 play    - R4/G2: every rendered .lh-strudel block gets its Play clicked,
+//   3 quiz    - answer the latest native quiz through the real question-dock
+//               UI (reveal if needed, pick the correct option, submit)
+//   4 play    - R4/G2: every rendered .lh-strudel block gets its Play clicked,
 //               probe peak recorded, Stop clicked, status read
-//   4 submit  - G3/R5/R6: type learner Strudel text into the composer, submit,
+//   5 submit  - G3/R5/R6: type learner Strudel text into the composer, submit,
 //               compare the interceptor-captured text byte-for-byte
-//   5 summary - print transcript facts (strudel fences, strudel_play calls)
+//   6 r3      - R3 lifecycle: PUT the plugin enabled flag, reload, report what
+//               the page renders (probe, players, host fallback, errors)
+//   7 summary - print transcript facts (strudel fences, strudel_play calls)
 // Usage: node e2e-lesson.mjs <chatId> <phase> [extraJson]
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -16,7 +20,7 @@ const BASE = process.env.LH_BASE || "http://localhost:3000";
 const CHAT_ID = process.argv[2];
 const PHASE = process.argv[3];
 const EXTRA = process.argv[4] ? JSON.parse(process.argv[4]) : {};
-if (!CHAT_ID) { console.error("usage: node e2e-lesson.mjs <chatId> <load|turn|play|submit|summary> [extraJson]"); process.exit(2); }
+if (!CHAT_ID) { console.error("usage: node e2e-lesson.mjs <chatId> <load|turn|quiz|play|submit|summary> [extraJson]"); process.exit(2); }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -83,6 +87,61 @@ try {
 		process.exit(0);
 	}
 
+	if (PHASE === "quiz") {
+		const d = await chat();
+		let quiz = null;
+		for (let i = d.messages.length - 1; i >= 0 && !quiz; i -= 1) {
+			for (const p of (Array.isArray(d.messages[i].content) ? d.messages[i].content : [])) {
+				if (p.type === "toolCall" && p.name === "quiz") quiz = p.arguments;
+			}
+		}
+		if (!quiz) { result.fatal = "no pending quiz toolCall found"; console.log(JSON.stringify(result, null, 2)); process.exit(1); }
+		result.quizType = quiz.type;
+		result.question = quiz.question;
+		const opt = (quiz.options || []).find((o) => o.value === quiz.correctAnswer) || (quiz.options || [])[0];
+		result.correctLabel = opt && opt.label;
+		// Options render through the markdown/LaTeX pipeline, so "$c5$" becomes
+		// "c5" in the DOM. Match on render-aware candidates (exact first).
+		const strip = (s) => String(s).replace(/\$([^$]+)\$/g, "$1").replace(/\\([a-zA-Z]+)/g, "").replace(/[*_`]/g, "");
+		const candidates = [result.correctLabel, strip(result.correctLabel)].filter(Boolean);
+		await page.goto(`${BASE}/chat/${CHAT_ID}`, { waitUntil: "domcontentloaded", timeout: 120000 });
+		await page.waitForFunction(() => Boolean(window.__strudelProbe), { timeout: 90000 });
+		await wait(2500);
+		result.revealClicked = await page.evaluate(() => {
+			const reveal = document.querySelector('[data-testid="teach-check-reveal"]');
+			if (reveal) { reveal.click(); return true; }
+			return false;
+		});
+		await page.waitForFunction((cands) => {
+			const dock = document.querySelector('[data-testid="question-dock"]');
+			if (!dock) return false;
+			return [...dock.querySelectorAll('[role="radio"]')].some((b) => cands.some((c) => b.textContent.trim() === c || b.textContent.includes(c)));
+		}, { timeout: 20000 }, candidates);
+		result.clickedOption = await page.evaluate((cands) => {
+			const dock = document.querySelector('[data-testid="question-dock"]');
+			const btns = [...dock.querySelectorAll('[role="radio"]')];
+			const exact = btns.find((b) => cands.some((c) => b.textContent.trim() === c));
+			const partial = btns.find((b) => cands.some((c) => b.textContent.includes(c)));
+			const btn = exact || partial;
+			if (!btn) return null;
+			btn.click();
+			return btn.textContent.trim().slice(0, 140);
+		}, candidates);
+		await wait(400);
+		result.submitClicked = await page.evaluate(() => {
+			const sub = [...document.querySelectorAll('[data-testid="question-dock"] button')].find((b) => b.textContent.trim() === "Submit answer" && !b.disabled);
+			if (!sub) return null;
+			sub.click();
+			return true;
+		});
+		const d2 = await waitSettled();
+		result.msgCountAfter = d2.messages.length;
+		result.consoleErrors = consoleErrs;
+		result.pageErrors = pageErrors;
+		console.log(JSON.stringify(result, null, 2));
+		process.exit(0);
+	}
+
 	if (PHASE === "play") {
 		await page.goto(`${BASE}/chat/${CHAT_ID}`, { waitUntil: "domcontentloaded", timeout: 120000 });
 		await page.waitForFunction(() => Boolean(window.__strudelProbe), { timeout: 90000 });
@@ -132,7 +191,18 @@ try {
 		await page.mouse.click(box.x, box.y);
 		await wait(300);
 		const typed = EXTRA.text;
-		await page.keyboard.type(typed, { delay: 10 });
+		// Composer convention: Enter sends, Shift+Enter is a newline — type \n
+		// as Shift+Enter so multi-line fenced blocks survive.
+		for (const ch of typed) {
+			if (ch === "\n") {
+				await page.keyboard.down("Shift");
+				await page.keyboard.press("Enter");
+				await page.keyboard.up("Shift");
+			} else {
+				await page.keyboard.type(ch, { delay: 5 });
+			}
+		}
+		await wait(200);
 		const inBox = await page.$eval(el, (x) => x.innerText);
 		await page.evaluate(() => { window.__strudelCaptured = null; });
 		await page.keyboard.press("Enter");
@@ -146,6 +216,30 @@ try {
 		// Let the resulting turn settle so the transcript captures it.
 		const d = await waitSettled();
 		result.msgCountAfter = d.messages.length;
+		result.consoleErrors = consoleErrs;
+		result.pageErrors = pageErrors;
+		console.log(JSON.stringify(result, null, 2));
+		process.exit(0);
+	}
+
+	if (PHASE === "r3") {
+		// R3 lifecycle: set the plugin's enabled flag, reload, and report what
+		// the page shows (probe, players, host-fallback code blocks, errors).
+		const put = await fetch(`${BASE}/api/plugins/strudel`, {
+			method: "PUT",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ enabled: Boolean(EXTRA.enabled) }),
+		});
+		result.putStatus = put.status;
+		result.putBody = await put.text();
+		await page.goto(`${BASE}/chat/${CHAT_ID}`, { waitUntil: "domcontentloaded", timeout: 120000 });
+		await wait(5000);
+		result.state = await page.evaluate(() => ({
+			probeInstalled: Boolean(window.__strudelProbe),
+			playersRendered: document.querySelectorAll(".lh-strudel").length,
+			fallbackCodeBlocks: document.querySelectorAll('code[class*="strudel"], pre code').length,
+			fenceTextsVisible: (document.body.innerText.match(/c4 c4 c4 c5/g) || []).length,
+		}));
 		result.consoleErrors = consoleErrs;
 		result.pageErrors = pageErrors;
 		console.log(JSON.stringify(result, null, 2));

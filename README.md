@@ -54,6 +54,7 @@ Full host E2E (requires a running LearnHarness at `$LH_BASE`, default
 
     node tests/e2e-lesson.mjs <chatId> load                # G1: probe installed, zero console/page errors
     node tests/e2e-lesson.mjs <chatId> turn '{"text":"..."}'
+    node tests/e2e-lesson.mjs <chatId> quiz                # answer the latest native quiz via the real question-dock UI (picks the correct option, submits)
     node tests/e2e-lesson.mjs <chatId> play                # per-block peaks + statuses
     node tests/e2e-lesson.mjs <chatId> submit '{"text":"  play (\"bass [c2 g2 e d]\" * 2)   \n\n\tline2  "}'  # G3: captured text is byte-identical to what was typed
     node tests/e2e-lesson.mjs <chatId> summary             # fences + strudel_play calls recorded in the transcript
