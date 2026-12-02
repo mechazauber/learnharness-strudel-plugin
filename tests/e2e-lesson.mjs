@@ -42,10 +42,13 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 const consoleErrs = [];
 const pageErrors = [];
+const failedRequests = [];
 page.on("console", (m) => { if (m.type() === "error") consoleErrs.push(m.text().slice(0, 300)); });
 page.on("pageerror", (e) => pageErrors.push(String(e).slice(0, 300)));
+page.on("response", (r) => { if (r.status() >= 400) failedRequests.push(`${r.status()} ${r.url()}`); });
+page.on("requestfailed", (r) => failedRequests.push(`net-fail ${r.url()} ${r.failure()?.errorText ?? ""}`));
 
-const result = { phase: PHASE, chatId: CHAT_ID };
+const result = { phase: PHASE, chatId: CHAT_ID, failedRequests };
 try {
 	if (PHASE === "load") {
 		await page.goto(`${BASE}/chat/${CHAT_ID}`, { waitUntil: "domcontentloaded", timeout: 120000 });
