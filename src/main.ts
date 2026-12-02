@@ -5,10 +5,13 @@ import { createStrudelInterceptor } from "./submission.ts";
  * Strudel plugin (frontend).
  *
  *  - R4: renders every ```strudel fence in agent content (questions AND
- *    answers) as an auditable player with a visible Play control (no
- *    autoplay — audio only starts on the Play gesture, satisfying the
- *    browser autoplay policy), a Stop control, and a readable
- *    source + error fallback on parse/eval failure.
+ *    answers) as an auditable player: the source is always visible, with a
+ *    Play control (no autoplay — audio only starts on the Play gesture,
+ *    satisfying the browser autoplay policy), a Stop control, a status
+ *    line, and a readable source + error fallback on parse/eval failure.
+ *  - Shared engine: every block on the page uses the one Strudel context,
+ *    so starting a block supersedes (and re-labels) any block that was
+ *    playing; Stop fully silences the shared engine.
  *  - R5/R6: lossless learner-input interceptor (pass-through by
  *    construction; see submission.ts).
  *
@@ -50,6 +53,7 @@ type StrudelModule = typeof import("@strudel/web");
 
 let captured: CapturedContext[] = [];
 let installed = false;
+let activePlayer: { markSuperseded(): void } | null = null;
 
 function getCapture(ctx: AudioContext): CapturedContext {
   let rec = captured.find(c => c.context === ctx);
@@ -154,11 +158,13 @@ async function mountPlayer(
   stop.className = "lh-strudel-btn";
   stop.type = "button";
   stop.textContent = "Stop";
-  stop.disabled = true;
   const status = document.createElement("span");
   status.className = "lh-strudel-status";
   row.append(play, stop, status);
-  root.append(row);
+  const srcPre = document.createElement("pre");
+  srcPre.className = "lh-strudel-src";
+  srcPre.textContent = source;
+  root.append(row, srcPre);
   container.append(root);
 
   let playing = false;
@@ -166,6 +172,23 @@ async function mountPlayer(
   function setStatus(text: string) {
     status.textContent = text;
   }
+  function refreshButtons() {
+    play.disabled = playing;
+    stop.disabled = !playing;
+  }
+  // All players share one Strudel context: evaluate() on one block replaces
+  // the shared sequence, so a newly started block supersedes the previous
+  // one. Supersede is a UI-only relabel (no hush — the new pattern is
+  // already the shared engine's).
+  const handle = {
+    markSuperseded() {
+      if (!playing) return;
+      playing = false;
+      refreshButtons();
+      setStatus("superseded by another block");
+    },
+  };
+  refreshButtons();
   function renderFallback(error: unknown) {
     const fallback = document.createElement("div");
     fallback.className = "lh-strudel-fallback";
@@ -204,16 +227,19 @@ async function mountPlayer(
       await new Promise((resolve) => setTimeout(resolve, 250));
       if (evalError) {
         playing = false;
+        refreshButtons();
         setStatus(`error: ${evalError}`);
-        stop.disabled = true;
         renderFallback(new Error(evalError));
       } else {
+        const previous = activePlayer;
+        activePlayer = handle;
+        if (previous && previous !== handle) previous.markSuperseded();
         setStatus("playing");
       }
     } catch (error) {
       playing = false;
+      refreshButtons();
       setStatus(`error: ${error instanceof Error ? error.message : String(error)}`);
-      stop.disabled = true;
       renderFallback(error);
     } finally {
       window.clearTimeout(clearLog);
@@ -222,11 +248,16 @@ async function mountPlayer(
   });
 
   stop.addEventListener("click", () => {
+    if (!playing) return;
     try {
       strudel.hush();
     } catch {
       // hush() is best-effort
     }
+    playing = false;
+    if (activePlayer === handle) activePlayer = null;
+    refreshButtons();
+    setStatus("stopped");
   });
 
   const onAbort = () => {
@@ -235,11 +266,15 @@ async function mountPlayer(
     } catch {
       // ignore
     }
+    playing = false;
+    refreshButtons();
+    setStatus("stopped");
   };
   signal.addEventListener("abort", onAbort);
 
   return () => {
     signal.removeEventListener("abort", onAbort);
+    if (activePlayer === handle) activePlayer = null;
     try {
       strudel.hush();
     } catch {

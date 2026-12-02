@@ -6,11 +6,15 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 /**
  * Strudel plugin (backend).
  *
- *  - INSTRUCTIONS: teaches the agent to embed live ```strudel blocks (rendered
- *    as in-app players by the frontend) AND to play them for the learner via
- *    the `strudel_play` tool, which executes the code in a REAL browser
- *    (Puppeteer + headless Chromium) with a diagnostic AnalyserNode tap that
- *    proves the graph produced a non-silent signal.
+ *  - INSTRUCTIONS: teaches the agent to embed live ```strudel blocks
+ *    (rendered as in-app players by the frontend) using ONLY the
+ *    empirically verified voices/operators of the bundled @strudel/web
+ *    build, and to verify each block is non-silent via the `strudel_play`
+ *    tool BEFORE presenting it. That tool executes the code in a REAL
+ *    browser (Puppeteer + headless Chromium) with a diagnostic AnalyserNode
+ *    tap that proves the graph produced a non-silent signal. It runs
+ *    headless on the server: the learner hears nothing from it, so it is
+ *    verification, not playback.
  *  - strudel_play: launches a fresh browser context per call (deterministic,
  *    no shared-state races), inlines the official @strudel/web bundle, wraps
  *    AudioNode.connect so any node routed to the destination is additionally
@@ -19,18 +23,16 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
  */
 
 const INSTRUCTIONS = [
-  "STRUDEL MUSIC TOOL: embed live Strudel music blocks the learner can hear, and PLAY them for the learner.",
-  "RULE 1: a Strudel block is exactly ONE line of code in a fenced block whose language is exactly \"strudel\". RULE 2: the line must END with .play() (no argument). RULE 3: build the line by COPYING a template below and changing ONLY the note names inside the quotes.",
-  "CANONICAL TEMPLATE (use this one unless the learner names a different pitch):",
-  "  note(\"c4 e4 g4\" * 2).play()",
-  "For a C major triad (C-E-G) use EXACTLY: note(\"c4 e4 g4\" * 2).play()",
-  "For a 4-note melody use EXACTLY:        note(\"c4 e4 g4 c5\" * 2).play()",
-  "For a sawtooth stab use EXACTLY:        s(\"saw [c4 e4 g4 c5]\").play()",
-  "For a sine (soft) sound use EXACTLY:    s(\"sine [c4 e4 g4 c5]\").play()",
-  "The ONLY functions that exist are: note, s, saw, sine, square, sub. DO NOT invent other functions or arguments — do NOT use play(), bass, drums, hats, kick, snare, pads, sawtooth, or .play(\"triangle\"). Calling .play() with an argument, or using a voice that is not one of note/s/saw/sine/square/sub, produces SILENCE. If you are unsure, use the canonical template.",
-  "Keep the block to one line so the learner can read and hear it. You may invite the learner to answer by writing their own Strudel, e.g. \"write a 2-bar melody as note(...).play()\".",
-  "The block renders with a Play button the learner presses to hear it.",
-  "PLAYING FOR THE LEARNER: you also have the strudel_play tool. When you want the learner to HEAR a pattern (especially when introducing a new operator or voice), call strudel_play with the exact one-line source. It executes the code in a real browser and returns whether a non-silent signal was produced (peak) — a non-zero peak means it was audible. Use it to demo, then explain what the learner just heard. Do not claim to play audio yourself; the tool plays it and the in-app Play button lets the learner replay."
+  "STRUDEL MUSIC TOOL: embed live Strudel music blocks the learner can play in the app, and verify each one is audible with the strudel_play tool BEFORE presenting it.",
+  "RULE 1: a Strudel block is exactly ONE line of code in a fenced block whose language is exactly \"strudel\". RULE 2: the line must END with .play() (no argument). RULE 3: build the line by copying a verified template below and changing only what is inside the quotes (or adding one listed operator). When unsure, use the canonical template.",
+  "CANONICAL TEMPLATE (use unless the learner names a different pitch): note(\"c4 e4 g4\" * 2).play()",
+  "VERIFIED VOICES (only these exist): note(\"pattern\") — the default melodic voice; and s(\"<voice> <pattern>\") with <voice> one of: saw, sine, square, sub, triangle, kick, snare, hats, bass. Verified examples: s(\"saw [c4 e4 g4 c5]\") (sawtooth stab), s(\"sine [c4 e4 g4 c5]\") (soft), s(\"triangle [c4 e4 g4]\") (soft), s(\"kick 1 0 0 0\") (drum hit: 1 = hit, 0 = rest), s(\"snare 0 1 0 1\") (snare), s(\"hats 1 1 1 1 0 0 1 0\") (hi-hats), s(\"bass c2 d2\" * 4) (bassline), s(\"sub [c2 e2 g2]\") (deep sub). The voice names are words INSIDE the s() string, NOT JavaScript functions: s(\"saw c4\") works, saw(\"c4\") does not.",
+  "VERIFIED OPERATORS: * n (repeat), .slow(n) and .fast(n) (speed), .transpose(12) (up one octave, negative goes down), .chord([12, -12]) (harmonize), .gain(0.5) (softer), .rev() (reverse), .cut(2) (shorten), .hold(1/2) (sustain), .jux(rev) (blend with reversed). Keep it to at most two operators per line.",
+  "LISTS go INSIDE the string: note(\"c4 [e4 g4] c5\"), s(\"kick [1 0] [0 1]\"). Bare bracket lists in the code (like [a b]) are NOT supported and cause parse errors.",
+  "NEVER USE (silent or broken in this build): play(...) as a voice; saw(...), sine(...), square(...), sub(...), tri(...) called as functions; noise(...); s(\"pluck ...\"); s(\"bell ...\"); s(\"noise ...\"); the + overlay; the ~ alternate; .split(); .play() with an argument.",
+  "VERIFICATION, NOT PLAYBACK: strudel_play runs a one-line source in a headless browser ON THE SERVER and measures the output peak. The LEARNER CANNOT HEAR it — it only proves the code is non-silent (peak > 10 = audible). Before presenting each block, call strudel_play with that exact one-line source; if it errors or is near-silent, switch to another verified template and re-verify. Only after it verifies, present the block and invite the learner to press its Play button — that is the only way they hear it. Never claim you played it for them.",
+  "Keep each block to one line. All blocks on a page share ONE Strudel engine: pressing Play on one block stops any other block that was playing (that block then shows \"superseded by another block\") — mention it the first time it happens.",
+  "You may invite the learner to answer by writing their own Strudel, e.g. \"write a 2-bar melody as note(...).play()\" — their block renders as a player too."
 ].join(" ");
 
 let strudelBundle: string | null = null;
@@ -187,9 +189,9 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 		create: () => [
 			{
 				name: "strudel_play",
-				label: "Play Strudel",
+				label: "Verify Strudel",
 				description:
-					"Play a one-line Strudel pattern in a real browser (Puppeteer + headless Chromium) and report whether it produced a non-silent signal. Use this to DEMO a pattern to the learner; the in-app player lets them replay. Returns {played, peak, error?} — peak > 0 means audible.",
+					"Verify a one-line Strudel pattern is audible. Executes the code in a headless browser on the server (Puppeteer + headless Chromium) and measures the output peak — the learner CANNOT hear this; it is verification only. Call it with the exact one-line source of every strudel block before presenting the block. Returns {played, peak, error?} — peak > 10 means audible; an error or near-zero peak means the code is wrong, so fix it and re-verify.",
 				parameters: {
 					type: "object",
 					properties: {
@@ -208,14 +210,14 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 					const durationMs = Date.now() - started;
 					if (result.error) {
 						return {
-							content: [{ type: "text" as const, text: `Strudel did not play: ${result.error}. The code may be invalid — check the voice (note/s/saw/sine/square/sub) and that the line ends in .play() with no argument.` }],
+							content: [{ type: "text" as const, text: `Strudel did not play: ${result.error}. The code is likely invalid — use note(...) or s(\"<voice> pattern\") with a verified voice (note, saw, sine, square, sub, triangle, kick, snare, hats, bass), lists only inside the string, never +, ~, .split() or a function-like voice, and the line must end in .play() with no argument. Fix it and re-verify.` }],
 							details: result,
 							isError: true,
 						};
 					}
 					const audible = result.peak > 10;
 					return {
-						content: [{ type: "text" as const, text: `Played in a real browser: ${code}\nPeak deviation ${result.peak} (${audible ? "audible" : "near-silent — the pattern may not have started"}). Duration ${durationMs} ms.` }],
+						content: [{ type: "text" as const, text: `Verified in a headless browser (the learner does NOT hear this): ${code}\nPeak deviation ${result.peak} (${audible ? "audible — safe to present; invite the learner to press the block's Play button" : "near-silent — do NOT present this line; pick another verified template and re-verify"}). Duration ${durationMs} ms.` }],
 						details: { ...result, durationMs },
 					};
 				},
