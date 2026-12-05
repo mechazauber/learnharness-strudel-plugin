@@ -1,4 +1,5 @@
-import type { PluginFrontendContext } from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginToolRenderProps } from "learnharness-plugin-api";
+import { registerBank, type BankEngine } from "./bank.ts";
 import { createStrudelInterceptor } from "./submission.ts";
 
 /**
@@ -210,8 +211,13 @@ async function mountPlayer(
     let evalError: string | null = null;
     const onLog = (event: Event) => {
       const detail = (event as CustomEvent<{ message?: string; type?: string }>).detail;
-      // Only genuine Strudel eval errors, not the "code updated" success log.
-      if (detail?.type === "error" && detail.message) evalError = detail.message;
+      const msg = detail?.message;
+      if (!msg) return;
+      // Eval-time errors carry type "error"; runtime trigger errors (e.g.
+      // an unknown sound name) arrive with NO type at all — catch both,
+      // but never the typeless "[eval] code updated" success log.
+      const isError = detail?.type === "error" || (detail?.type === undefined && /error/i.test(msg));
+      if (isError) evalError = msg.replace(/^\[[\w-]+\] error:\s*/, "");
     };
     document.addEventListener("strudel.log", onLog);
     const clearLog = window.setTimeout(() => document.removeEventListener("strudel.log", onLog), 4000);
@@ -284,6 +290,38 @@ async function mountPlayer(
   };
 }
 
+/** The tool's own readable verification text (what the model reads and what
+ *  the learner should see), or null when the result carries no text.
+ *  Never fabricates a payload: a missing result falls through to the host's
+ *  generic trace. */
+function resultText(tool: PluginToolRenderProps): string | null {
+  const block = tool.result?.content?.[0];
+  return block && block.type === "text" ? block.text : null;
+}
+
+/** Present the strudel_play verification result as readable prose: the
+ *  backend returns BOTH a text verification and structured details; the
+ *  generic host trace would show the details as a raw JSON dump, so this
+ *  renderer shows the tool's own text instead. Non-text or missing results
+ *  keep the host's generic card (never a fabricated JSON block). */
+function mountToolResult(container: HTMLElement, tool: PluginToolRenderProps): (() => void) | void {
+  if (tool.state === "output-error" || tool.errorText) {
+    const pre = document.createElement("pre");
+    pre.className = "lh-strudel-tool-error";
+    pre.textContent = tool.errorText ?? "strudel_play failed.";
+    container.append(pre);
+    return () => { container.innerHTML = ""; };
+  }
+  if (tool.state !== "output-available") return; // running…: host's generic card
+  const text = resultText(tool);
+  if (text == null) return; // no readable text: host's generic card
+  const pre = document.createElement("pre");
+  pre.className = "lh-strudel-tool-result";
+  pre.textContent = text;
+  container.append(pre);
+  return () => { container.innerHTML = ""; };
+}
+
 export async function activate(ctx: PluginFrontendContext): Promise<() => void> {
   const state = { calls: 0 };
   const unregisterInterceptor = ctx.registerSubmissionInterceptor(createStrudelInterceptor(state));
@@ -294,6 +332,9 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
   // sounds). This also attaches initAudioOnFirstClick's mousedown listener,
   // so the first Play gesture registers the worklet on the right context.
   await strudel.initStrudel();
+  // Register the offline synthesized bank (kick, snare, hats, bass, sub)
+  // through the engine's own registerSound API (see bank.ts).
+  registerBank(strudel as unknown as BankEngine);
   const unregisterCodeBlock = ctx.registerCodeBlock({
     language: "strudel",
     mount(container, block) {
@@ -304,9 +345,21 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
       });
     },
   });
+  // strudel_play returns BOTH readable verification text and structured
+  // details. The host's generic trace would render the details as a raw
+  // JSON dump, so this tool renderer presents the text instead. Any
+  // non-text result falls through to the host's generic card.
+  const unregisterToolRenderer = ctx.registerToolRenderer({
+    toolName: "strudel_play",
+    mount(container, tool) {
+      return mountToolResult(container, tool);
+    },
+  });
+
   const dispose = () => {
     unregisterInterceptor();
     unregisterCodeBlock();
+    unregisterToolRenderer();
     try {
       strudel.hush();
     } catch {

@@ -36,7 +36,15 @@ await build({
   ...common, entryPoints: ["node_modules/@strudel/web/web.mjs"], outfile: path.join(output, "strudel-web.mjs"),
   format: "esm", platform: "browser",
 });
-for (const result of [browser, backend]) {
+// The offline synthesized bank (src/bank.ts). A tiny standalone ESM file with
+// no imports: the frontend bundles it into main.js, and the backend inlines
+// dist/bank.js into its headless page so strudel_play verifies the SAME
+// voices (kick, snare, hats, bass, sub) the learner hears.
+const bank = await build({
+  ...common, entryPoints: ["src/bank.ts"], outfile: path.join(output, "bank.js"),
+  format: "esm", platform: "browser", bundle: false,
+});
+for (const result of [browser, backend, bank]) {
   for (const input of Object.keys(result.metafile.inputs)) {
     if (!input.startsWith("src/") && !input.startsWith("node_modules/")) throw new Error(`Unexpected runtime input: ${input}`);
   }

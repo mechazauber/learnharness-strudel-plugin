@@ -23,16 +23,17 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
  */
 
 const INSTRUCTIONS = [
-  "STRUDEL MUSIC TOOL: embed live Strudel music blocks the learner can play in the app, and verify each one is audible with the strudel_play tool BEFORE presenting it.",
-  "RULE 1: a Strudel block is exactly ONE line of code in a fenced block whose language is exactly \"strudel\". RULE 2: the line must END with .play() (no argument). RULE 3: build the line by copying a verified template below and changing only what is inside the quotes (or adding one listed operator). When unsure, use the canonical template.",
-  "CANONICAL TEMPLATE (use unless the learner names a different pitch): note(\"c4 e4 g4\" * 2).play()",
-  "VERIFIED VOICES (only these exist): note(\"pattern\") — the default melodic voice; and s(\"<voice> <pattern>\") with <voice> one of: saw, sine, square, sub, triangle, kick, snare, hats, bass. Verified examples: s(\"saw [c4 e4 g4 c5]\") (sawtooth stab), s(\"sine [c4 e4 g4 c5]\") (soft), s(\"triangle [c4 e4 g4]\") (soft), s(\"kick 1 0 0 0\") (drum hit: 1 = hit, 0 = rest), s(\"snare 0 1 0 1\") (snare), s(\"hats 1 1 1 1 0 0 1 0\") (hi-hats), s(\"bass c2 d2\" * 4) (bassline), s(\"sub [c2 e2 g2]\") (deep sub). The voice names are words INSIDE the s() string, NOT JavaScript functions: s(\"saw c4\") works, saw(\"c4\") does not.",
-  "VERIFIED OPERATORS: * n (repeat), .slow(n) and .fast(n) (speed), .transpose(12) (up one octave, negative goes down), .chord([12, -12]) (harmonize), .gain(0.5) (softer), .rev() (reverse), .cut(2) (shorten), .hold(1/2) (sustain), .jux(rev) (blend with reversed). Keep it to at most two operators per line.",
-  "LISTS go INSIDE the string: note(\"c4 [e4 g4] c5\"), s(\"kick [1 0] [0 1]\"). Bare bracket lists in the code (like [a b]) are NOT supported and cause parse errors.",
-  "NEVER USE (silent or broken in this build): play(...) as a voice; saw(...), sine(...), square(...), sub(...), tri(...) called as functions; noise(...); s(\"pluck ...\"); s(\"bell ...\"); s(\"noise ...\"); the + overlay; the ~ alternate; .split(); .play() with an argument.",
-  "VERIFICATION, NOT PLAYBACK: strudel_play runs a one-line source in a headless browser ON THE SERVER and measures the output peak. The LEARNER CANNOT HEAR it — it only proves the code is non-silent (peak > 10 = audible). Before presenting each block, call strudel_play with that exact one-line source; if it errors or is near-silent, switch to another verified template and re-verify. Only after it verifies, present the block and invite the learner to press its Play button — that is the only way they hear it. Never claim you played it for them.",
+  "STRUDEL MUSIC TOOL: embed live Strudel music blocks the learner can play in the app, and verify each one with the strudel_play tool BEFORE presenting it: it must be audible AND the pitch must be what you intended.",
+  "RULE 1: a Strudel block is exactly ONE line of code in a fenced block whose language is exactly \"strudel\". RULE 2: the line must END with .play() (no argument). RULE 3: build the line by copying a verified template below and only changing notes, voice, or adding one listed operator. Never invent syntax.",
+  "GOLDEN FORM: note(\"NOTES\").s(\"VOICE\").play() — the note pattern comes FIRST, then .s(\"voice\"). The reverse order, s(\"voice\").note(\"multi-note melody\"), is broken in this build: it freezes on the first note forever. Single notes work in either order, but always use the golden form.",
+"VERIFIED VOICES (only these make sound in this build): saw (sawtooth, edgy), sine (pure, round), square (hollow), triangle (soft; also the default voice when .s is omitted). Noise (no note needed): white, pink, brown (very quiet low rumble, peak ≈5; that is its normal level); e.g. s(\"white\").gain(0.3).play(). Drum-like hit: sbd (synthesized sub drum) with a low note, e.g. note(\"c2\").s(\"sbd\").play(). Offline drum bank (no note needed): kick (punchy 808-style), snare, hats (short closed hi-hat tick); e.g. s(\"kick\").play(). Offline bass bank (notes go in note(...), golden form): bass (sawtooth pluck) and sub (round sine); e.g. note(\"c2 e2 g2\").s(\"bass\").play(), note(\"c1 c2\").s(\"sub\").play(); without a note they default to c2 (≈65 Hz). supersaw is worklet-based and fails or plays nothing in this build; never use it.",
+  "VERIFIED NOTES: note names are letter + octave (c2, d3, e4, a4; optional # or b). c2≈65 Hz, c3≈131 Hz, c4≈262 Hz, e4≈330 Hz, a4=440 Hz. note(\"c4\") is one sustained note; note(\"c4 e4 g4\") is a melody playing c4, e4, g4 in sequence, looping. No note at all plays the default c2. NOTES GO INSIDE note(...) — NEVER inside the s() string: s(\"saw c3\") is wrong; \"c3\" is read as a (nonexistent) sound name, becomes a silent step, and the saw plays the default c2 instead of c3.",
+  "VERIFIED OPERATORS (max two per line, placed after .s(\"voice\")): .transpose(12) (up an octave; -12 down), .slow(2) / .fast(2) (slower / faster), .gain(0.5) (softer), .rev() (melody in reverse), .cut(1/2) (shorten each note), .hold(1) (sustain), .jux(rev) (blend with the reversed melody).",
+  "SILENT TRAPS (each of these fails with NO visible error, so never use them): notes or extra words inside s(\"...\") (s(\"saw c3\") and s(\"bass c2\") are read as ONE sound name and fail; notes go in note(...)); s(\"pluck ...\"), s(\"bell ...\"), s(\"piano ...\") (those sound names do not exist in this build); the + overlay (note(\"c4\") + note(\"e4\")) (pure silence); ~ (alternate) (parse error); .chord([...]) (silently ignored, no harmony); .split() (error); saw(\"c4\") / sine(\"c4\") called as functions (error); space-separated * 2 written OUTSIDE the string (note(\"c4 e4 g4\" * 2)) (the notes turn into NaN and the default c2 plays); repeat notes explicitly instead: note(\"c4 e4 g4 g4\").",
+  "VERIFICATION, NOT PLAYBACK: strudel_play runs the one-line source in a headless browser ON THE SERVER and reports {peak, freq, freqs} (or an error). The LEARNER CANNOT HEAR it. Before presenting each block, call strudel_play with that exact one-line source and check BOTH: peak > 10 (audible) AND the pitch — freq is the lowest detected pitch in Hz; for note(\"c4\").s(\"saw\") expect ≈262; for a melody expect one of its notes (≈ the first note); if freq ≈ 65 when you meant something else, the note was not applied. If it errors, is near-silent, or the pitch is wrong, fix the line and re-verify. Only after it verifies, present the block and invite the learner to press its Play button — that is the only way they hear it. Never claim you played it for them.",
   "Keep each block to one line. All blocks on a page share ONE Strudel engine: pressing Play on one block stops any other block that was playing (that block then shows \"superseded by another block\") — mention it the first time it happens.",
-  "You may invite the learner to answer by writing their own Strudel, e.g. \"write a 2-bar melody as note(...).play()\" — their block renders as a player too."
+  "VERIFIED EXAMPLES (copy from these): note(\"c4 e4 g4\").s(\"saw\").play() (melody ≈262/330/392 Hz); note(\"c3\").s(\"saw\").play() (low saw ≈131 Hz); note(\"e4\").s(\"saw\").play() (higher saw ≈330 Hz); note(\"c2\").s(\"sine\").play() (deep round tone ≈65 Hz); note(\"c2 d2 e2\").s(\"sine\").play() (low sine line); note(\"c4 e4 g4\").s(\"triangle\").slow(2).play(); note(\"c4\").s(\"sbd\").play() (drum hit); s(\"white\").gain(0.3).play() (noise wash); s(\"kick\").play() (kick); s(\"snare\").play() (snare); s(\"hats\").play() (hi-hat tick); note(\"c2 e2 g2\").s(\"bass\").play() (bass pluck ≈65/82/98 Hz); note(\"c1 c2\").s(\"sub\").play() (sub drop ≈33/65 Hz).",
+  "You may invite the learner to answer by writing their own Strudel, e.g. \"write a 4-note melody as note(...).s(\"saw\").play()\" — their block renders as a player too."
 ].join(" ");
 
 let strudelBundle: string | null = null;
@@ -58,6 +59,17 @@ async function getStrudelBundle(): Promise<string> {
 	throw new Error(`could not load @strudel/web bundle: ${error instanceof Error ? error.message : String(error)}`);
 }
 
+let strudelBank: string | null = null;
+async function getStrudelBank(): Promise<string> {
+	if (strudelBank) return strudelBank;
+	// The build step compiles src/bank.ts into a tiny standalone ESM file
+	// (bank.js) next to backend.cjs in dist/. The headless page inlines it
+	// and registers the SAME offline bank (kick, snare, hats, bass, sub) the
+	// learner's page ships, so verification matches what the learner hears.
+	strudelBank = await readFile(path.join(ctx!.directory, "bank.js"), "utf8");
+	return strudelBank;
+}
+
 let ctx: PluginBackendContext | null = null;
 let browser: { newPage(): Promise<any>; close(): Promise<void> } | null = null;
 
@@ -74,6 +86,8 @@ type PlayResult = {
 	played: boolean;
 	source: string;
 	peak: number;
+	freq: number | null;
+	freqs: number[];
 	durationMs: number;
 	error?: string;
 };
@@ -88,6 +102,7 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 	page.on("pageerror", (e: Error) => consoleErrs.push(String(e).slice(0, 200)));
 	try {
 		const bundle = await getStrudelBundle();
+	const bank = await getStrudelBank();
 		// Minimal page: no DOM needed; the Strudel module is ESM and works
 		// standalone. We install the diagnostic tap BEFORE any node is created,
 		// then load the official Strudel bundle (inline, no network) in the
@@ -97,13 +112,13 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 			"<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>",
 			{ timeout: 30000 },
 		);
-		const out = await page.evaluate(async (bundleSrc: string, source: string) => {
+		const out = await page.evaluate(async (bundleSrc: string, bankSrc: string, source: string) => {
 			// Master-bus tap (diagnostic only; never mutates the audio path).
 			const proto = AudioNode.prototype as unknown as {
 				connect: (t: AudioNode | AudioParam, o?: number, i?: number) => AudioNode;
 			};
 			const original = proto.connect;
-			const tap: { data: Uint8Array<ArrayBuffer>; analyser: AnalyserNode | null } = { data: new Uint8Array(0), analyser: null };
+			const tap: { data: Uint8Array<ArrayBuffer>; fdata: Float32Array<ArrayBuffer>; analyser: AnalyserNode | null } = { data: new Uint8Array(0), fdata: new Float32Array(0), analyser: null };
 			proto.connect = function (
 				this: AudioNode,
 				target: AudioNode | AudioParam,
@@ -114,9 +129,10 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 					const destCtx = this.context as AudioContext | undefined;
 					if (destCtx && target === destCtx.destination && this !== destCtx.destination && !tap.analyser) {
 						const analyser = destCtx.createAnalyser();
-						analyser.fftSize = 2048;
+						analyser.fftSize = 32768;
 						tap.analyser = analyser;
-						tap.data = new Uint8Array(analyser.frequencyBinCount);
+						tap.data = new Uint8Array(analyser.fftSize);
+						tap.fdata = new Float32Array(analyser.frequencyBinCount);
 						original.call(this, analyser);
 					}
 				} catch {
@@ -133,14 +149,23 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 				evaluate: (s: string, a?: boolean) => Promise<unknown>;
 				hush: () => void;
 			};
+			// The offline synthesized bank (identical code to the learner page).
+			const bankUrl = URL.createObjectURL(new Blob([bankSrc], { type: "text/javascript" }));
+			const bank = (await import(bankUrl)) as { registerBank: (engine: unknown) => void };
 			let evalError: string | null = null;
 			const onLog = (e: Event) => {
 				const detail = (e as CustomEvent<{ message?: string; type?: string }>).detail;
-				if (detail?.type === "error" && detail.message) evalError = detail.message;
+				const msg = detail?.message;
+				if (!msg) return;
+				// Runtime trigger errors (e.g. unknown sound names) arrive with
+				// NO type; eval-time errors carry type "error".
+				const isError = detail?.type === "error" || (detail?.type === undefined && /error/i.test(msg));
+				if (isError) evalError = msg.replace(/^\[[\w-]+\] error:\s*/, "");
 			};
 			document.addEventListener("strudel.log", onLog);
 			try {
 				await strudel.initStrudel();
+				bank.registerBank(strudel);
 				await strudel.initAudio();
 				await strudel.evaluate(source, true);
 				await new Promise((r) => setTimeout(r, 200));
@@ -148,28 +173,59 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 				return { error: e instanceof Error ? e.message : String(e) };
 			}
 			if (evalError) return { error: evalError };
-			// Sample the tap for up to ~1.5 s; a non-silent pattern peaks > 10.
+			// Sample the tap for up to ~3 s: time-domain peak (audibility) plus
+			// the analyser's native FFT (pitch). The 32768-point window at
+			// 44.1 kHz is 0.74 s long, so peaks collected across iterations
+			// accumulate the notes that cycle through the window.
 			let peak = 0;
-			for (let i = 0; i < 30; i += 1) {
-				await new Promise((r) => setTimeout(r, 50));
-				if (tap.analyser && tap.data.length) {
-					tap.analyser.getByteTimeDomainData(tap.data);
+			const seen = new Map<number, number>();
+			const sr = tap.analyser?.context.sampleRate ?? 44100;
+			for (let i = 0; i < 20; i += 1) {
+				await new Promise((r) => setTimeout(r, 150));
+				const analyser = tap.analyser;
+				if (!analyser) continue;
+				if (tap.data.length) {
+					analyser.getByteTimeDomainData(tap.data);
 					for (let j = 0; j < tap.data.length; j += 1) {
 						const v = tap.data[j];
 						const d = v === undefined ? 0 : Math.abs(v - 128);
 						if (d > peak) peak = d;
 					}
 				}
-				if (peak > 40) break;
+				if (tap.fdata.length) {
+					analyser.getFloatFrequencyData(tap.fdata);
+					const hzPerBin = sr / 2 / tap.fdata.length;
+					for (let j = 1; j < tap.fdata.length; j += 1) {
+						const db = tap.fdata[j] ?? -Infinity;
+						const f = j * hzPerBin;
+						if (f < 30 || f > 2000) continue;
+						const prev = tap.fdata[j - 1] ?? -Infinity;
+						const next = tap.fdata[j + 1] ?? -Infinity;
+						if (db > -60 && db > prev && db >= next) {
+							const key = Math.round(f);
+							const existing = seen.get(key);
+							if (existing === undefined || db > existing) seen.set(key, db);
+						}
+					}
+				}
+				if (evalError) break;
+				if (peak > 40 && seen.size >= 1 && i >= 4) break;
 			}
-			return { peak };
-		}, bundle, source);
-		return out as unknown as PlayResult;
+			if (evalError) return { error: evalError };
+			const freqs = [...seen.keys()].sort((a, b) => a - b).slice(0, 4);
+			return { peak, freq: freqs.length ? freqs[0] : null, freqs };
+		}, bundle, bank, source);
+		if ("error" in out && out.error) {
+			return { played: false, source, peak: 0, freq: null, freqs: [], durationMs: 0, error: out.error };
+		}
+		return { played: true, source, peak: out.peak, freq: out.freq, freqs: out.freqs, durationMs: 0 };
 	} catch (error) {
 		return {
 			played: false,
 			source,
 			peak: 0,
+			freq: null,
+			freqs: [],
 			durationMs: 0,
 			error: error instanceof Error ? error.message : String(error),
 		};
@@ -191,7 +247,7 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 				name: "strudel_play",
 				label: "Verify Strudel",
 				description:
-					"Verify a one-line Strudel pattern is audible. Executes the code in a headless browser on the server (Puppeteer + headless Chromium) and measures the output peak — the learner CANNOT hear this; it is verification only. Call it with the exact one-line source of every strudel block before presenting the block. Returns {played, peak, error?} — peak > 10 means audible; an error or near-zero peak means the code is wrong, so fix it and re-verify.",
+					"Verify a one-line Strudel pattern is audible AND at the intended pitch. Executes the code in a headless browser on the server (Puppeteer + headless Chromium) and measures output level plus pitch — the learner CANNOT hear this; it is verification only. Call it with the exact one-line source of every strudel block before presenting the block. Returns {peak, freq, freqs, error?}: peak > 10 means audible (brown noise is naturally ≈5); freq is the lowest detected pitch in Hz, freqs up to 4 lowest peaks ascending. Expected fundamentals: c2≈65, c3≈131, c4≈262, e4≈330, a4=440 Hz. A single-note line should match the note it was given; a melody should show one of its notes (usually the first). Drum bank voices kick, snare, hats need no note (s(\"kick\")) and report no pitch; bass and sub are note-aware (note(\"c2 e2\").s(\"bass\"); default c2≈65 Hz). An error, a near-zero peak, or a wrong pitch means the code is wrong — fix it and re-verify.",
 				parameters: {
 					type: "object",
 					properties: {
@@ -210,14 +266,27 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 					const durationMs = Date.now() - started;
 					if (result.error) {
 						return {
-							content: [{ type: "text" as const, text: `Strudel did not play: ${result.error}. The code is likely invalid — use note(...) or s(\"<voice> pattern\") with a verified voice (note, saw, sine, square, sub, triangle, kick, snare, hats, bass), lists only inside the string, never +, ~, .split() or a function-like voice, and the line must end in .play() with no argument. Fix it and re-verify.` }],
+							content: [{ type: "text" as const, text: `Strudel did not play: ${result.error.replace(/[\s.!?]+$/, "")} — use the golden form note("NOTES").s("VOICE").play() with a verified voice (saw, sine, square, triangle, sbd, white, pink, brown, or bank voices kick, snare, hats, bass, sub); kick/snare/hats need no note (s("kick")); bass and sub take notes via note(...) (note("c2 e2").s("bass")); notes go inside note(...), never inside s(...) which takes sound names only; never use +, ~, .split(), .chord([...]) or a function-like voice; the line must end in .play() with no argument. Fix it and re-verify.` }],
 							details: result,
 							isError: true,
 						};
 					}
-					const audible = result.peak > 10;
+					const levelText =
+						result.peak === 0
+							? "SILENT — do NOT present; the sound names are invalid"
+							: result.peak > 10
+								? "audible"
+								: "very quiet — normal for brown noise; for any other line raise .gain() or pick another line";
+					const pitchText = result.freq
+						? `Pitch: lowest ${result.freq} Hz, peaks [${result.freqs.join(", ")}]. Expected: c2≈65, c3≈131, c4≈262, e4≈330, a4=440 Hz — a single note should match the note you wrote; a melody should show one of its notes (usually the first). If the pitch is ≈65 when you meant another note, the note was not applied.`
+						: "No clear pitch detected (noise, or too quiet to measure).";
+					const isQuietNoiseLine = /^s\("(white|pink|brown)"/.test(result.source.trim());
+					const verdict =
+						result.peak > 10 || (result.peak > 0 && isQuietNoiseLine)
+							? "Safe to present; invite the learner to press the block's Play button."
+							: "Do NOT present this line; fix it and re-verify.";
 					return {
-						content: [{ type: "text" as const, text: `Verified in a headless browser (the learner does NOT hear this): ${code}\nPeak deviation ${result.peak} (${audible ? "audible — safe to present; invite the learner to press the block's Play button" : "near-silent — do NOT present this line; pick another verified template and re-verify"}). Duration ${durationMs} ms.` }],
+						content: [{ type: "text" as const, text: `Verified in a headless browser (the learner does NOT hear this): ${code}\nLevel: peak ${result.peak} (${levelText}).\n${pitchText}\n${verdict} Duration ${durationMs} ms.` }],
 						details: { ...result, durationMs },
 					};
 				},

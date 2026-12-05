@@ -120,16 +120,45 @@ const result = await (async () => {
     return { present: Boolean(el), sourcePreserved: pre ? pre.textContent.includes("undefinedFunc") : false, errorShown: msg ? msg.textContent.length > 0 : false };
   });
 
+  // Bank voice check: a block using an offline bank voice (s("kick")) must
+  // play through the shared engine (the bank is registered in activate()).
+  const bankMount = await page.evaluate(() => {
+    const cap = window.__captured;
+    const renderer = cap.codeBlocks.find((r) => r.language === "strudel");
+    const container = document.createElement("div");
+    container.id = "out-bank";
+    document.body.appendChild(container);
+    const abort = new AbortController();
+    try {
+      renderer.mount(container, { language: "strudel", source: 's("kick").play()', meta: "", incomplete: false, signal: abort.signal });
+    } catch (e) { return { mountThrew: String(e) }; }
+    return { mounted: true };
+  });
+  await new Promise((r) => setTimeout(r, 900));
+  const clickedBankPlay = await page.evaluate(() => {
+    const btn = document.querySelector("#out-bank button.lh-strudel-btn");
+    if (btn) { btn.click(); return true; }
+    return false;
+  });
+  let bankPeak = 0;
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((r) => setTimeout(r, 300));
+    const v = await page.evaluate(() => (window.__strudelProbe ? window.__strudelProbe.sample() : 0));
+    if (v > bankPeak) bankPeak = v;
+    if (bankPeak > 10) break;
+  }
+
   await page.close();
-  return { registered, peak, status, stopClicked, clickedErrPlay, fallback, fallbackText, consoleErrs };
+  return { registered, peak, status, stopClicked, clickedErrPlay, fallback, fallbackText, bankMount, clickedBankPlay, bankPeak, consoleErrs };
 })().catch((e) => ({ fatal: String(e) }));
 
 console.log("G2/R4 PROOF:");
 console.log(JSON.stringify(result, null, 2));
 if (result.fatal) { console.log("RESULT: FAIL (fatal)"); process.exit(2); }
 const audioOk = (result.peak ?? 0) > 10;
+const bankOk = (result.bankPeak ?? 0) > 10 && !result.bankMount?.mountThrew;
 const fallbackOk = !!(result.fallbackText && result.fallbackText.present && result.fallbackText.sourcePreserved && result.fallbackText.errorShown);
-const ok = audioOk && fallbackOk;
-console.log("\nG2 audio:", audioOk ? "PASS" : "FAIL", "| R4 fallback:", fallbackOk ? "PASS" : "FAIL");
+const ok = audioOk && bankOk && fallbackOk;
+console.log("\nG2 audio:", audioOk ? "PASS" : "FAIL", "| bank voice:", bankOk ? "PASS" : "FAIL", "| R4 fallback:", fallbackOk ? "PASS" : "FAIL");
 console.log("RESULT:", ok ? "PASS" : "FAIL");
 process.exit(ok ? 0 : 1);
