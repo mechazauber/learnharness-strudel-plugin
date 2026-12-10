@@ -1,0 +1,21 @@
+import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
+const require = createRequire(import.meta.url);
+const puppeteer = require("puppeteer");
+const bundle = await readFile("/sandbox/learnharness/plugins/strudel/dist/strudel-web.mjs", "utf8");
+const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+const page = await browser.newPage();
+await page.setContent("<!doctype html><html><body></body></html>");
+const before = await page.evaluate(() => Object.keys(window).filter(k => /^[a-z_]+$/.test(k)).sort());
+await page.evaluate(async (bundleSrc) => {
+  const url = URL.createObjectURL(new Blob([bundleSrc], { type: "text/javascript" }));
+  const m = await import(url);
+  await m.initStrudel();
+  window.__strudelExports = Object.keys(m);
+}, bundle);
+const after = await page.evaluate(() => Object.keys(window).filter(k => /^[a-z_]+$/.test(k)).sort());
+const exports = await page.evaluate(() => window.__strudelExports);
+const added = after.filter(k => !before.includes(k));
+console.log("MODULE EXPORTS:", JSON.stringify(exports, null, 1));
+console.log("WINDOW ADDED:", JSON.stringify(added, null, 1));
+await browser.close();

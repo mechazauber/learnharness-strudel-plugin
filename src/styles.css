@@ -1,0 +1,9 @@
+.lh-strudel { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.25rem 0; }
+.lh-strudel-row { display: flex; align-items: center; gap: 0.5rem; }
+.lh-strudel-btn { cursor: pointer; }
+.lh-strudel-status { font-size: 0.85rem; opacity: 0.8; }
+.lh-strudel-error { white-space: pre-wrap; opacity: 0.9; }
+.lh-strudel-src { margin: 0; padding: 0.4rem 0.5rem; background: rgba(127, 127, 127, 0.12); border-radius: 0.25rem; font-size: 0.85rem; overflow-x: auto; }
+.lh-strudel-fallback pre { white-space: pre-wrap; }
+.lh-strudel-tool-result { margin: 0; white-space: pre-wrap; font-size: 0.85rem; }
+.lh-strudel-tool-error { margin: 0; white-space: pre-wrap; font-size: 0.85rem; color: var(--destructive, #dc2626); }
