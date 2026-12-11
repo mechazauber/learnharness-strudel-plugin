@@ -169,7 +169,20 @@ async function getStrudelBank(): Promise<string> {
 }
 
 let ctx: PluginBackendContext | null = null;
-let browser: { newPage(): Promise<any>; close(): Promise<void> } | null = null;
+// Minimal surface we need from a puppeteer Browser. `connected` lets us
+// detect a dead Chrome process before reusing the cached instance.
+type BrowserLike = {
+	newPage(): Promise<any>;
+	close(): Promise<void>;
+	connected: boolean;
+	on(event: string, handler: () => void): void;
+};
+let browser: BrowserLike | null = null;
+let browserIdleTimer: ReturnType<typeof setTimeout> | null = null;
+// Close the cached browser after this much idle time so a lesson that is not
+// using Strudel does not keep a ~200-400 MB Chrome process alive (memory
+// footprint). The next strudel_play relaunches it (~1-2 s).
+const BROWSER_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
 // In-process HTTP server serving the Strudel bundle + bank over a real
 // http://localhost origin. AudioWorklet requires a secure context; pages
@@ -279,17 +292,62 @@ function resolveChromeExecutablePath(): string | null {
 	return null;
 }
 
-async function launchBrowser() {
-	if (browser) return browser;
+function scheduleBrowserIdleClose() {
+	if (browserIdleTimer) clearTimeout(browserIdleTimer);
+	browserIdleTimer = setTimeout(() => {
+		browserIdleTimer = null;
+		const b = browser;
+		browser = null;
+		if (b) b.close().catch(() => undefined);
+	}, BROWSER_IDLE_TIMEOUT_MS);
+	// Never keep the host process alive just for this timer.
+	if (typeof browserIdleTimer.unref === "function") browserIdleTimer.unref();
+}
+
+function discardBrowser() {
+	if (browserIdleTimer) {
+		clearTimeout(browserIdleTimer);
+		browserIdleTimer = null;
+	}
+	const b = browser;
+	browser = null;
+	if (b) b.close().catch(() => undefined);
+}
+
+async function launchBrowser(): Promise<BrowserLike> {
+	if (browser && browser.connected) {
+		scheduleBrowserIdleClose();
+		return browser;
+	}
+	// Cached browser is gone (crashed, killed, or connection dropped) — drop
+	// the stale handle instead of handing it out (that used to surface as
+	// "Connection closed" on every subsequent strudel_play).
+	if (browser) discardBrowser();
 	const executablePath = resolveChromeExecutablePath();
-	browser = await puppeteer.launch({
+	const b = (await puppeteer.launch({
 		headless: true,
 		// Explicit path when we found one; otherwise let puppeteer-core
 		// resolve the system Chrome install via the "chrome" channel.
 		...(executablePath ? { executablePath } : { channel: "chrome" as const }),
-		args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"],
+		args: [
+			"--no-sandbox",
+			"--disable-dev-shm-usage",
+			"--autoplay-policy=no-user-gesture-required",
+			// Footprint reduction: headless has no display; we never want GPU,
+			// extensions, or first-run UI during verification.
+			"--disable-gpu",
+			"--disable-extensions",
+			"--no-first-run",
+		],
+	})) as unknown as BrowserLike;
+	// If Chrome dies later, forget it immediately instead of serving a dead
+	// handle to the next caller.
+	b.on("disconnected", () => {
+		if (browser === b) browser = null;
 	});
-	return browser;
+	browser = b;
+	scheduleBrowserIdleClose();
+	return b;
 }
 
 type PlayResult = {
@@ -302,7 +360,7 @@ type PlayResult = {
 	error?: string;
 };
 
-async function playInBrowser(source: string): Promise<PlayResult> {
+async function tryPlayInBrowser(source: string): Promise<PlayResult> {
 	const b = await launchBrowser();
 	let page: any = null;
 	try {
@@ -446,6 +504,21 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 	} finally {
 		await page.close().catch(() => undefined);
 	}
+}
+
+// Puppeteer errors that mean "the Chrome process/connection is gone" rather
+// than "the pattern is wrong". On these, drop the browser and retry once with
+// a fresh instance (e.g. after an OOM kill, a crash, or an HMR reload).
+// NOTE: deliberately narrow — pattern errors (e.g. "sound not found") must
+// NOT trigger a retry; they are returned to the agent to fix the code.
+const CONNECTION_ERROR_RE =
+	/connection closed|target closed|session closed|browser has disconnected|websocket|ECONNREFUSED|EPIPE|detached frame/i;
+
+async function playInBrowser(source: string): Promise<PlayResult> {
+	const first = await tryPlayInBrowser(source);
+	if (first.played || !first.error || !CONNECTION_ERROR_RE.test(first.error)) return first;
+	discardBrowser();
+	return tryPlayInBrowser(source);
 }
 
 export async function activate(backendCtx: PluginBackendContext): Promise<() => void> {
@@ -634,10 +707,12 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 		unregister();
 		unregisterTools();
 		stopVerifyServer();
+		discardBrowser();
 	});
 	return () => {
 		unregister();
 		unregisterTools();
 		stopVerifyServer();
+		discardBrowser();
 	};
 }
