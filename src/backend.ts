@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import http from "node:http";
-import puppeteer from "puppeteer";
+import puppeteer from "puppeteer-core";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 
 /**
@@ -217,10 +219,71 @@ async function stopVerifyServer(): Promise<void> {
 	}
 }
 
+// Chrome/Chromium resolution for puppeteer-core (mirrors the core LH
+// headless.ts resolveChromeExecutablePath, plus the puppeteer download cache
+// as a last resort so machines that previously installed full puppeteer keep
+// working without re-downloading).
+const CHROME_CANDIDATES = [
+	...(process.platform === "win32"
+		? [
+				path.join(process.env.PROGRAMFILES ?? "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"),
+				path.join(process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"),
+				...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe")] : []),
+			]
+		: []),
+	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	"/Applications/Chromium.app/Contents/MacOS/Chromium",
+	"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+	"/usr/bin/google-chrome",
+	"/usr/bin/google-chrome-stable",
+	"/usr/bin/chromium",
+	"/usr/bin/chromium-browser",
+];
+
+function resolveChromeExecutablePath(): string | null {
+	const candidates = [process.env.CHROME_PATH, ...CHROME_CANDIDATES].filter(
+		(p): p is string => typeof p === "string" && p.length > 0,
+	);
+	for (const candidate of candidates) {
+		try {
+			if (existsSync(candidate)) return candidate;
+		} catch {
+			/* not readable — try the next */
+		}
+	}
+	// Last resort: a Chromium previously downloaded by full puppeteer into
+	// ~/.cache/puppeteer (chrome or chrome-headless-shell).
+	try {
+		const cacheDir = path.join(process.env.HOME ?? os.homedir(), ".cache", "puppeteer");
+		if (existsSync(cacheDir)) {
+			for (const sub of ["chrome", "chrome-headless-shell"]) {
+				const subDir = path.join(cacheDir, sub);
+				if (!existsSync(subDir)) continue;
+				for (const entry of readdirSync(subDir)) {
+					const platformDir = path.join(subDir, entry);
+					// linux-156.0.8078.47/chrome-linux64/chrome (or chrome-headless-shell)
+					const binName = sub === "chrome" ? "chrome" : "chrome-headless-shell";
+					for (const nested of ["chrome-linux64", "chrome-linux", "chrome-headless-shell-linux64"]) {
+						const bin = path.join(platformDir, nested, binName);
+						if (existsSync(bin)) return bin;
+					}
+				}
+			}
+		}
+	} catch {
+		/* cache unreadable — fall through to channel */
+	}
+	return null;
+}
+
 async function launchBrowser() {
 	if (browser) return browser;
+	const executablePath = resolveChromeExecutablePath();
 	browser = await puppeteer.launch({
 		headless: true,
+		// Explicit path when we found one; otherwise let puppeteer-core
+		// resolve the system Chrome install via the "chrome" channel.
+		...(executablePath ? { executablePath } : { channel: "chrome" as const }),
 		args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"],
 	});
 	return browser;

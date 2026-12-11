@@ -1,10 +1,11 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const puppeteer = require("puppeteer");
+const puppeteer = require("puppeteer-core");
+import { launchOpts } from "./chrome-resolve.mjs";
 const BASE = "http://localhost:3020";
 const CHAT_ID = process.argv[2];
 
-const browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+const browser = await puppeteer.launch(launchOpts(["--no-sandbox", "--autoplay-policy=no-user-gesture-required"]));
 const page = await browser.newPage();
 const lateErrors = [], pageErrors = [];
 page.on("console", m => { if (m.type()==="error" && /late registration|duplicate|already registered|late/i.test(m.text())) lateErrors.push(m.text().slice(0,200)); });

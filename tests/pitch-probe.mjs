@@ -3,7 +3,8 @@
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 const require = createRequire(import.meta.url);
-const puppeteer = require("puppeteer");
+const puppeteer = require("puppeteer-core");
+import { launchOpts } from "./chrome-resolve.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const bundle = await readFile(`${ROOT}/dist/strudel-web.mjs`, "utf8");
@@ -86,10 +87,7 @@ function dominantFreq(samples, sampleRate) {
 	return (bestBin + (Number.isFinite(p) ? p : 0)) * (sampleRate / size);
 }
 
-const browser = await puppeteer.launch({
-	headless: true,
-	args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"],
-});
+const browser = await puppeteer.launch(launchOpts(["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"]));
 
 const rows = [];
 for (const source of cases) {

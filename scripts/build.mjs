@@ -22,10 +22,10 @@ const browser = await build({
 const backend = await build({
   ...common, entryPoints: ["src/backend.ts"], outfile: path.join(output, "backend.cjs"),
   format: "cjs", platform: "node",
-  // Bundle the heavy native-optional deps (puppeteer + its deps) so dist/ is
-  // self-contained: the plugin's dist/ has no node_modules to resolve a runtime
-  // require against. Chromium itself is NOT bundled (it is the platform binary
-  // Puppeteer downloads into ~/.cache/puppeteer); puppeteer resolves it at runtime.
+  // Bundle puppeteer-core + its deps so dist/ is self-contained: the plugin's
+  // dist/ has no node_modules to resolve a runtime require against. The
+  // Chromium BINARY is NOT bundled — puppeteer-core resolves a system Chrome
+  // at runtime (see resolveChromeExecutablePath in src/backend.ts).
   bundle: true,
 });
 // A self-contained BROWSER bundle of @strudel/web for the backend's Puppeteer

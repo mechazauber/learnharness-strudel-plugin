@@ -1,11 +1,12 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const puppeteer = require("puppeteer");
+const puppeteer = require("puppeteer-core");
+import { launchOpts } from "./chrome-resolve.mjs";
 const BASE = "http://localhost:3020";
 const CHAT_ID = process.argv[2];
 const AUTHOR = 'play("bass [c2 g2 e d]" * 2)\n\n\t  note("c4 e4 g4")\n   \n';
 
-const browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+const browser = await puppeteer.launch(launchOpts(["--no-sandbox", "--autoplay-policy=no-user-gesture-required"]));
 const page = await browser.newPage();
 await page.goto(BASE + "/chat/" + CHAT_ID, { waitUntil: "networkidle2", timeout: 120000 });
 await new Promise(r => setTimeout(r, 6000));

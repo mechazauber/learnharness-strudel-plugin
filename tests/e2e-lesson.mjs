@@ -14,7 +14,8 @@
 // Usage: node e2e-lesson.mjs <chatId> <phase> [extraJson]
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const puppeteer = require("puppeteer");
+const puppeteer = require("puppeteer-core");
+import { launchOpts } from "./chrome-resolve.mjs";
 
 const BASE = process.env.LH_BASE || "http://localhost:3000";
 const CHAT_ID = process.argv[2];
@@ -39,10 +40,7 @@ async function waitSettled(timeoutMs = 10 * 60 * 1000) {
 	throw new Error("turn did not settle in time");
 }
 
-const browser = await puppeteer.launch({
-	headless: "new",
-	args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"],
-});
+const browser = await puppeteer.launch(launchOpts(["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"]));
 const page = await browser.newPage();
 const consoleErrs = [];
 const pageErrors = [];

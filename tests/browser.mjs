@@ -4,7 +4,8 @@
 import { createRequire } from "node:module";
 import fs from "node:fs";
 const require = createRequire(import.meta.url);
-const puppeteer = require("puppeteer");
+const puppeteer = require("puppeteer-core");
+import { launchOpts } from "./chrome-resolve.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const mainJs = fs.readFileSync(`${ROOT}/dist/main.js`, "utf8");
@@ -12,10 +13,7 @@ const mainJs = fs.readFileSync(`${ROOT}/dist/main.js`, "utf8");
 const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="out"></div></body></html>`;
 
 const result = await (async () => {
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
-  });
+  const browser = await puppeteer.launch(launchOpts(["--no-sandbox", "--autoplay-policy=no-user-gesture-required"]));
   const page = await browser.newPage();
   const consoleErrs = [];
   page.on("console", (m) => { if (m.type() === "error") consoleErrs.push(m.text()); });

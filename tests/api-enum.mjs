@@ -1,9 +1,10 @@
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 const require = createRequire(import.meta.url);
-const puppeteer = require("puppeteer");
+const puppeteer = require("puppeteer-core");
+import { launchOpts } from "./chrome-resolve.mjs";
 const bundle = await readFile("/sandbox/learnharness/plugins/strudel/dist/strudel-web.mjs", "utf8");
-const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+const browser = await puppeteer.launch(launchOpts(["--no-sandbox", "--autoplay-policy=no-user-gesture-required"]));
 const page = await browser.newPage();
 await page.setContent("<!doctype html><html><body></body></html>");
 const before = await page.evaluate(() => Object.keys(window).filter(k => /^[a-z_]+$/.test(k)).sort());
