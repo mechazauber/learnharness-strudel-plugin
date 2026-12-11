@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import http from "node:http";
 import puppeteer from "puppeteer";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 
@@ -30,9 +31,9 @@ const INSTRUCTIONS = [
   "VERIFIED NOTES: note names are letter + octave (c2, d3, e4, a4; optional # or b). c2≈65 Hz, c3≈131 Hz, c4≈262 Hz, e4≈330 Hz, a4=440 Hz. note(\"c4\") is one sustained note; note(\"c4 e4 g4\") is a melody playing c4, e4, g4 in sequence, looping. No note at all plays the default c2. NOTES GO INSIDE note(...) — NEVER inside the s() string: s(\"saw c3\") is wrong; \"c3\" is read as a (nonexistent) sound name, becomes a silent step, and the saw plays the default c2 instead of c3.",
   "CAPABILITY DISCOVERY — THE BUNDLED PACKAGE IS THE SOURCE OF TRUTH: never claim an operator, effect, or voice is missing, and never invent one, without checking the package itself. Call strudel_discover with an optional filter term (e.g. 'trem', 'vib', 'filter') to list every operator/effect/function the bundled build exports. Call strudel_docs with a control name — or no name at all, for the full list of documented controls — to read that control's own documentation (description + usage example) straight from the package source. Only use operators these tools confirm; if a name turns up in neither, it is not part of this build — say so plainly instead of guessing. Web reference when you need background: https://strudel.cc/learn/effects and https://strudel.cc/learn/synths.",
   "STRUDEL FUNDAMENTALS: Strudel uses mini-notation, a compact rhythm language. Events separated by spaces are squished into a cycle (default 2 seconds). More events = faster. Use / to slow down (plays over N cycles), * to speed up (plays N times per cycle), <> for one-per-cycle (same as /N), [] to subdivide, ~ or - for rests, , for chords/parallel, @ to elongate (weight), ! to replicate. Use n() with .scale() for scale degrees: n(\"0 2 4\").scale(\"C:minor\"). Effects: .tremolo(speed), .vib(frequency) for vibrato, .vibmod(depth) for vibrato depth, .lpf(cutoff), .hpf(cutoff), .delay(level), .room(size), .gain(volume), .cut(duration), .hold(duration), .distort(amount). Set tempo with setcpm(60) (60 cycles/min = 1 sec/cycle). For specific operators and their exact syntax, always use strudel_discover and strudel_docs.",
-  "HEADLESS VERIFICATION LIMITATION — AUDIOWORKLET EFFECTS: the strudel_play tool runs in a headless browser that does NOT support AudioWorklet. Effects that use AudioWorklet (tremolo, vib/vibrato, crush, distort, bytebeat, supersaw, wavetable oscillators, and most modulation effects) CANNOT be verified in this environment — they will fail with an AudioWorklet error even though they work perfectly in the learner's real browser. When you want to use one of these effects: (1) confirm it exists with strudel_discover/strudel_docs, (2) include it in your strudel block for the learner, (3) do NOT call strudel_play on a line using that effect — instead verify a simplified version without the effect to confirm the notes/voice are correct, then present the full version with the effect. The learner's browser WILL support it.",
+  "HEADLESS VERIFICATION — AUDIOWORKLET EFFECTS NOW WORK: the strudel_play tool serves the page over http://localhost (a secure context), so AudioWorklet IS available and worklet-based effects (tremolo, crush, distort, bytebeat, supersaw, wavetable) CAN be verified. Verify the full line including the effect. NOTE: vib/vibrato is NOT worklet-based (it uses a plain oscillator) and works anywhere. If a strudel_play call still returns an AudioWorklet error, the server origin regressed — fall back to verifying the base pattern without the effect and present the full version anyway.",
   "SILENT TRAPS (each of these fails with NO visible error, so never use them): notes or extra words inside s(\"...\") (s(\"saw c3\") and s(\"bass c2\") are read as ONE sound name and fail; notes go in note(...)); s(\"pluck ...\"), s(\"bell ...\"), s(\"piano ...\") (those sound names do not exist in this build); the + overlay (note(\"c4\") + note(\"e4\")) (pure silence); ~ (alternate) (parse error); .chord([...]) (silently ignored, no harmony); .split() (error); saw(\"c4\") / sine(\"c4\") called as functions (error); space-separated * 2 written OUTSIDE the string (note(\"c4 e4 g4\" * 2)) (the notes turn into NaN and the default c2 plays); repeat notes explicitly instead: note(\"c4 e4 g4 g4\").",
-  "VERIFICATION, NOT PLAYBACK: strudel_play runs the one-line source in a headless browser ON THE SERVER and reports {peak, freq, freqs} (or an error). The LEARNER CANNOT HEAR it. Before presenting each block, call strudel_play with that exact one-line source and check BOTH: peak > 10 (audible) AND the pitch — freq is the lowest detected pitch in Hz; for note(\\\"c4\\\").s(\\\"saw\\\") expect ≈262; for a melody expect one of its notes (≈ the first note); if freq ≈ 65 when you meant something else, the note was not applied. If it errors, is near-silent, or the pitch is wrong, fix the line and re-verify. Never claim you played it for them. EXCEPTION: if the error mentions AudioWorklet, the effect works in the learner's browser but cannot be verified here — see HEADLESS VERIFICATION LIMITATION above.",
+  "VERIFICATION, NOT PLAYBACK: strudel_play runs the one-line source in a headless browser ON THE SERVER and reports {peak, freq, freqs} (or an error). The LEARNER CANNOT HEAR it. Before presenting each block, call strudel_play with that exact one-line source and check BOTH: peak > 10 (audible) AND the pitch — freq is the lowest detected pitch in Hz; for note(\\\"c4\\\").s(\\\"saw\\\") expect ≈262; for a melody expect one of its notes (≈ the first note); if freq ≈ 65 when you meant something else, the note was not applied. If it errors, is near-silent, or the pitch is wrong, fix the line and re-verify. Never claim you played it for them.",
   "PRESENTING A VERIFIED BLOCK — MANDATORY, AND THE STEP MOST OFTEN SKIPPED: a player only mounts for a fenced block whose language is exactly \"strudel\". Your own message must therefore contain a fenced block whose opening line is three backticks followed by strudel, then the verified one-line source on its own line ending in .play(), then a closing line of three backticks. Then invite the learner to press that block's Play button — that is the only way they hear it. NEVER paste the strudel_play tool output into your reply: that text (\"Verified in a headless browser… Level: peak … Pitch: …\") is a report for YOU, it is not a strudel block, and it renders as plain monospace text with no player. Quote at most one short line of it if useful, but the block itself must always be a real strudel fence. If you wrote \"Safe to present\" and no strudel fence followed, you did not present it — go back and emit the fence.",
   "Keep each block to one line. All blocks on a page share ONE Strudel engine: pressing Play on one block stops any other block that was playing (that block then shows \"superseded by another block\") — mention it the first time it happens.",
   "VERIFIED EXAMPLES (copy from these): note(\"c4 e4 g4\").s(\"saw\").play() (melody ≈262/330/392 Hz); note(\"c3\").s(\"saw\").play() (low saw ≈131 Hz); note(\"e4\").s(\"saw\").play() (higher saw ≈330 Hz); note(\"c2\").s(\"sine\").play() (deep round tone ≈65 Hz); note(\"c2 d2 e2\").s(\"sine\").play() (low sine line); note(\"c4 e4 g4\").s(\"triangle\").slow(2).play(); note(\"c4\").s(\"sbd\").play() (drum hit); s(\"white\").gain(0.3).play() (noise wash); s(\"kick\").play() (kick); s(\"snare\").play() (snare); s(\"hats\").play() (hi-hat tick); note(\"c2 e2 g2\").s(\"bass\").play() (bass pluck ≈65/82/98 Hz); note(\"c1 c2\").s(\"sub\").play() (sub drop ≈33/65 Hz).",
@@ -165,6 +166,57 @@ async function getStrudelBank(): Promise<string> {
 let ctx: PluginBackendContext | null = null;
 let browser: { newPage(): Promise<any>; close(): Promise<void> } | null = null;
 
+// In-process HTTP server serving the Strudel bundle + bank over a real
+// http://localhost origin. AudioWorklet requires a secure context; pages
+// loaded via page.setContent() get an opaque origin ("null") where
+// ctx.audioWorklet is undefined, breaking all worklet-based effects
+// (tremolo, crush, distort, supersaw, wavetable, bytebeat). Serving over
+// http://localhost gives a secure context where AudioWorklet works.
+let verifyServer: http.Server | null = null;
+let verifyServerPort = 0;
+
+async function startVerifyServer(): Promise<number> {
+	if (verifyServer) return verifyServerPort;
+	const server = http.createServer((req, res) => {
+		if (req.url === "/bundle.mjs") {
+			getStrudelBundle().then((src) => {
+				res.writeHead(200, { "Content-Type": "application/javascript" });
+				res.end(src);
+			}).catch((e) => {
+				res.writeHead(500);
+				res.end(String(e));
+			});
+		} else if (req.url === "/bank.js") {
+			getStrudelBank().then((src) => {
+				res.writeHead(200, { "Content-Type": "application/javascript" });
+				res.end(src);
+			}).catch((e) => {
+				res.writeHead(500);
+				res.end(String(e));
+			});
+		} else {
+			res.writeHead(200, { "Content-Type": "text/html" });
+			res.end("<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>");
+		}
+	});
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => resolve());
+	});
+	const addr = server.address();
+	verifyServerPort = typeof addr === "object" && addr ? addr.port : 0;
+	verifyServer = server;
+	return verifyServerPort;
+}
+
+async function stopVerifyServer(): Promise<void> {
+	if (verifyServer) {
+		verifyServer.close();
+		verifyServer = null;
+		verifyServerPort = 0;
+	}
+}
+
 async function launchBrowser() {
 	if (browser) return browser;
 	browser = await puppeteer.launch({
@@ -186,24 +238,21 @@ type PlayResult = {
 
 async function playInBrowser(source: string): Promise<PlayResult> {
 	const b = await launchBrowser();
-	const page = await b.newPage();
-	const consoleErrs: string[] = [];
-	page.on("console", (m: { type(): string; text(): string }) => {
-		if (m.type() === "error") consoleErrs.push(m.text().slice(0, 200));
-	});
-	page.on("pageerror", (e: Error) => consoleErrs.push(String(e).slice(0, 200)));
+	let page: any = null;
 	try {
+		// Serve the bundle over http://localhost so the page gets a secure
+		// context where AudioWorklet is available (worklet effects like
+		// tremolo need it). about:blank via setContent gives an opaque origin.
+		const port = await startVerifyServer();
+		page = await b.newPage();
+		const consoleErrs: string[] = [];
+		page.on("console", (m: { type(): string; text(): string }) => {
+			if (m.type() === "error") consoleErrs.push(m.text().slice(0, 200));
+		});
+		page.on("pageerror", (e: Error) => consoleErrs.push(String(e).slice(0, 200)));
+		await page.goto(`http://127.0.0.1:${port}/`, { timeout: 30000, waitUntil: "domcontentloaded" });
 		const bundle = await getStrudelBundle();
-	const bank = await getStrudelBank();
-		// Minimal page: no DOM needed; the Strudel module is ESM and works
-		// standalone. We install the diagnostic tap BEFORE any node is created,
-		// then load the official Strudel bundle (inline, no network) in the
-		// SAME evaluate so the imported module is exposed on window for the
-		// sampling loop that follows.
-		await page.setContent(
-			"<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>",
-			{ timeout: 30000 },
-		);
+		const bank = await getStrudelBank();
 		const out = await page.evaluate(async (bundleSrc: string, bankSrc: string, source: string) => {
 			// Master-bus tap (diagnostic only; never mutates the audio path).
 			const proto = AudioNode.prototype as unknown as {
@@ -230,7 +279,14 @@ async function playInBrowser(source: string): Promise<PlayResult> {
 				} catch {
 					/* diagnostic must never break audio */
 				}
-				return original.call(this, target, output, input);
+				// Pass through exactly the arguments we received — do NOT
+				// forward undefined output/input explicitly, because some
+				// nodes (e.g. AudioWorkletNode connecting to an AudioParam)
+				// reject extra undefined arguments.
+				if (output !== undefined && input !== undefined) {
+					return original.call(this, target, output, input);
+				}
+				return original.call(this, target);
 			};
 			// Load the official Strudel bundle (inline, no network).
 			const blob = new Blob([bundleSrc], { type: "text/javascript" });
@@ -502,9 +558,11 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 	backendCtx.cleanup(() => {
 		unregister();
 		unregisterTools();
+		stopVerifyServer();
 	});
 	return () => {
 		unregister();
 		unregisterTools();
+		stopVerifyServer();
 	};
 }
