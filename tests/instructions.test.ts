@@ -49,9 +49,10 @@ describe("agent instructions: presenting a verified block", () => {
 	});
 
 	it("forbids pasting the tool output as the block", () => {
-		const text = instruction("PRESENTING A VERIFIED BLOCK");
-		assert.match(text, /NEVER paste the strudel_play tool output/);
-		assert.match(text, /renders as plain monospace text with no player/);
+		// The "NEVER PASTE" instruction is now separate from "PRESENTING A VERIFIED BLOCK"
+		const text = instruction("NEVER PASTE VERIFICATION OUTPUT");
+		assert.match(text, /must NOT appear in your reply/);
+		assert.match(text, /NOT a strudel block/);
 	});
 
 	it("names the failure mode observed in the field", () => {

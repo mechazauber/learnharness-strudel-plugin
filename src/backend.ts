@@ -35,8 +35,9 @@ const INSTRUCTIONS = [
   "STRUDEL FUNDAMENTALS: Strudel uses mini-notation, a compact rhythm language. Events separated by spaces are squished into a cycle (default 2 seconds). More events = faster. Use / to slow down (plays over N cycles), * to speed up (plays N times per cycle), <> for one-per-cycle (same as /N), [] to subdivide, ~ or - for rests, , for chords/parallel, @ to elongate (weight), ! to replicate. Use n() with .scale() for scale degrees: n(\"0 2 4\").scale(\"C:minor\"). Effects: .tremolo(speed), .vib(frequency) for vibrato, .vibmod(depth) for vibrato depth, .lpf(cutoff), .hpf(cutoff), .delay(level), .room(size), .gain(volume), .cut(duration), .hold(duration), .distort(amount). Set tempo with setcpm(60) (60 cycles/min = 1 sec/cycle). For specific operators and their exact syntax, always use strudel_discover and strudel_docs.",
   "HEADLESS VERIFICATION — AUDIOWORKLET EFFECTS NOW WORK: the strudel_play tool serves the page over http://localhost (a secure context), so AudioWorklet IS available and worklet-based effects (tremolo, crush, distort, bytebeat, supersaw, wavetable) CAN be verified. Verify the full line including the effect. NOTE: vib/vibrato is NOT worklet-based (it uses a plain oscillator) and works anywhere. If a strudel_play call still returns an AudioWorklet error, the server origin regressed — fall back to verifying the base pattern without the effect and present the full version anyway.",
   "SILENT TRAPS (each of these fails with NO visible error, so never use them): notes or extra words inside s(\"...\") (s(\"saw c3\") and s(\"bass c2\") are read as ONE sound name and fail; notes go in note(...)); s(\"pluck ...\"), s(\"bell ...\"), s(\"piano ...\") (those sound names do not exist in this build); the + overlay (note(\"c4\") + note(\"e4\")) (pure silence); ~ (alternate) (parse error); .chord([...]) (silently ignored, no harmony); .split() (error); saw(\"c4\") / sine(\"c4\") called as functions (error); space-separated * 2 written OUTSIDE the string (note(\"c4 e4 g4\" * 2)) (the notes turn into NaN and the default c2 plays); repeat notes explicitly instead: note(\"c4 e4 g4 g4\").",
-  "VERIFICATION, NOT PLAYBACK: strudel_play runs the one-line source in a headless browser ON THE SERVER and reports {peak, freq, freqs} (or an error). The LEARNER CANNOT HEAR it. Before presenting each block, call strudel_play with that exact one-line source and check BOTH: peak > 10 (audible) AND the pitch — freq is the lowest detected pitch in Hz; for note(\\\"c4\\\").s(\\\"saw\\\") expect ≈262; for a melody expect one of its notes (≈ the first note); if freq ≈ 65 when you meant something else, the note was not applied. If it errors, is near-silent, or the pitch is wrong, fix the line and re-verify. Never claim you played it for them.",
-  "PRESENTING A VERIFIED BLOCK — MANDATORY, AND THE STEP MOST OFTEN SKIPPED: a player only mounts for a fenced block whose language is exactly \"strudel\". Your own message must therefore contain a fenced block whose opening line is three backticks followed by strudel, then the verified one-line source on its own line ending in .play(), then a closing line of three backticks. Then invite the learner to press that block's Play button — that is the only way they hear it. NEVER paste the strudel_play tool output into your reply: that text (\"Verified in a headless browser… Level: peak … Pitch: …\") is a report for YOU, it is not a strudel block, and it renders as plain monospace text with no player. Quote at most one short line of it if useful, but the block itself must always be a real strudel fence. If you wrote \"Safe to present\" and no strudel fence followed, you did not present it — go back and emit the fence.",
+  "VERIFICATION, NOT PLAYBACK: strudel_play runs the one-line source in a headless browser ON THE SERVER and reports {peak, freq, freqs} (or an error). The LEARNER CANNOT HEAR it. Before presenting each block, call strudel_play with that exact one-line source and check BOTH: peak > 10 (audible) AND the pitch — freq is the lowest detected pitch in Hz; for note(\"c4\").s(\"saw\") expect ≈262; for a melody expect one of its notes (≈ the first note); if freq ≈ 65 when you meant something else, the note was not applied. If it errors, is near-silent, or the pitch is wrong, fix the line and re-verify. Never claim you played it for them.",
+  "NEVER PASTE VERIFICATION OUTPUT INTO THE LESSON — THIS IS CRITICAL: the strudel_play tool returns a short verification report (e.g. \"✓ verified note(...).play() [peak 29, 261Hz]\"). This text is for YOU only — it is NOT a strudel block and must NOT appear in your reply. Your reply must contain ONLY: (1) teaching text, (2) fenced strudel code blocks with the verified source. If you see \"✓ verified\" or \"✗ too quiet\" in the tool output, that is your signal to present the code block — do not echo the verification text. If you accidentally paste verification output, the lesson becomes cluttered and confusing for the learner.",
+  "PRESENTING A VERIFIED BLOCK — MANDATORY, AND THE STEP MOST OFTEN SKIPPED: a player only mounts for a fenced block whose language is exactly \"strudel\". Your own message must therefore contain a fenced block whose opening line is three backticks followed by strudel, then the verified one-line source on its own line ending in .play(), then a closing line of three backticks. Then invite the learner to press that block's Play button — that is the only way they hear it. Quote at most one short line of the verification output if useful, but the block itself must always be a real strudel fence. If you wrote \"Safe to present\" and no strudel fence followed, you did not present it — go back and emit the fence.",
   "Keep each block to one line. All blocks on a page share ONE Strudel engine: pressing Play on one block stops any other block that was playing (that block then shows \"superseded by another block\") — mention it the first time it happens.",
   "VERIFIED EXAMPLES (copy from these): note(\"c4 e4 g4\").s(\"saw\").play() (melody ≈262/330/392 Hz); note(\"c3\").s(\"saw\").play() (low saw ≈131 Hz); note(\"e4\").s(\"saw\").play() (higher saw ≈330 Hz); note(\"c2\").s(\"sine\").play() (deep round tone ≈65 Hz); note(\"c2 d2 e2\").s(\"sine\").play() (low sine line); note(\"c4 e4 g4\").s(\"triangle\").slow(2).play(); note(\"c4\").s(\"sbd\").play() (drum hit); s(\"white\").gain(0.3).play() (noise wash); s(\"kick\").play() (kick); s(\"snare\").play() (snare); s(\"hats\").play() (hi-hat tick); note(\"c2 e2 g2\").s(\"bass\").play() (bass pluck ≈65/82/98 Hz); note(\"c1 c2\").s(\"sub\").play() (sub drop ≈33/65 Hz).",
   "You may invite the learner to answer by writing their own Strudel, e.g. \"write a 4-note melody as note(...).s(\\\"saw\\\").play()\" — their block renders as a player too."
@@ -590,28 +591,36 @@ export async function activate(backendCtx: PluginBackendContext): Promise<() => 
 								isError: true,
 							};
 						}
+						// AudioParam non-finite errors (e.g. lpf with resonance out of range)
+						// are runtime issues the learner's browser may also hit — treat as errors.
+						const isAudioParamError = /AudioParam.*non-finite/i.test(result.error);
+						if (isAudioParamError) {
+							return {
+								content: [{ type: "text" as const, text: `Strudel did not play: ${result.error.replace(/[\s.!?]+$/, "")} — this is a runtime error in the audio graph (often caused by a parameter value out of range, e.g. resonance > 1 for lpf). Try a different value or remove the effect. Do NOT present this line.` }],
+								details: result,
+								isError: true,
+							};
+						}
 						return {
 							content: [{ type: "text" as const, text: `Strudel did not play: ${result.error.replace(/[\s.!?]+$/, "")} — use the golden form note("NOTES").s("VOICE").play() with a verified voice (saw, sine, square, triangle, sbd, white, pink, brown, or bank voices kick, snare, hats, bass, sub); kick/snare/hats need no note (s("kick")); bass and sub take notes via note(...) (note("c2 e2").s("bass")); notes go inside note(...), never inside s(...) which takes sound names only; never use +, ~, .split(), .chord([...]) or a function-like voice; the line must end in .play() with no argument. Fix it and re-verify.` }],
 							details: result,
 							isError: true,
 						};
 					}
+					// CONCISE output for the agent — do NOT paste this into the lesson.
+					// The agent should present the verified code block, not the verification details.
 					const levelText =
 						result.peak === 0
-							? "SILENT — do NOT present; the sound names are invalid"
+							? "SILENT"
 							: result.peak > 10
 								? "audible"
-								: "very quiet — normal for brown noise; for any other line raise .gain() or pick another line";
-					const pitchText = result.freq
-						? `Pitch: lowest ${result.freq} Hz, peaks [${result.freqs.join(", ")}]. Expected: c2≈65, c3≈131, c4≈262, e4≈330, a4=440 Hz — a single note should match the note you wrote; a melody should show one of its notes (usually the first). If the pitch is ≈65 when you meant another note, the note was not applied.`
-						: "No clear pitch detected (noise, or too quiet to measure).";
-					const isQuietNoiseLine = /^s\("(white|pink|brown)"/.test(result.source.trim());
+								: "quiet";
 					const verdict =
-						result.peak > 10 || (result.peak > 0 && isQuietNoiseLine)
-							? "Safe to present; invite the learner to press the block's Play button."
-							: "Do NOT present this line; fix it and re-verify.";
+						result.peak > 10
+							? "✓ verified"
+							: "✗ too quiet";
 					return {
-						content: [{ type: "text" as const, text: `Verified in a headless browser (the learner does NOT hear this): ${code}\nLevel: peak ${result.peak} (${levelText}).\n${pitchText}\n${verdict} Duration ${durationMs} ms.` }],
+						content: [{ type: "text" as const, text: `${verdict} ${code} [peak ${result.peak}, ${result.freq ?? "?"}Hz]. Present the code block; do NOT paste this verification text into the lesson.` }],
 						details: { ...result, durationMs },
 					};
 				},
