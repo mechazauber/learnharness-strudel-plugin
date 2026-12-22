@@ -101,7 +101,15 @@ function installTap(): void {
     } catch {
       // never let the tap throw
     }
-    return original.call(this, target, output, input);
+    // Pass through exactly the arguments we received — do NOT forward
+    // undefined output/input explicitly: Chrome rejects
+    // connect(audioParam, undefined, undefined) ("parameter 1 is not of
+    // type 'AudioNode'"), which breaks LFO/envelope connections to
+    // AudioParams on the first Play press.
+    if (output !== undefined && input !== undefined) {
+      return original.call(this, target, output, input);
+    }
+    return original.call(this, target);
   };
   (AudioNode.prototype as unknown as { connect: ConnectFn }).connect = wrapped;
   window.__strudelProbe = {
