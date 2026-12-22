@@ -224,6 +224,11 @@ async function mountPlayer(
     try {
       // Explicit, deterministic init on the real user gesture: resume any
       // suspended context and register the (inline) audio worklet on it.
+      // Re-open the context here (not only in activate) so initAudio()
+      // registers the worklet on the context that will actually play,
+      // regardless of whether initAudioOnFirstClick already fired on the
+      // mousedown for this gesture.
+      strudel.setAudioContext(new AudioContext());
       await resumeContexts();
       await strudel.initAudio();
       // autoplay=true: the pattern starts now, behind the Play gesture.
