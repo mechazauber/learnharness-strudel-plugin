@@ -69,7 +69,7 @@ Full host E2E (requires a running LearnHarness at `$LH_BASE`, default
 Then enable the plugin in the UI, or `PUT /api/plugins/strudel` with
 `{"enabled":true}`.
 
-## What actually sounds in @strudel/web 1.3.0
+## What actually sounds in @strudel/web 1.4.0
 
 Verified by executing the built bundle in headless Chromium
 (`tests/voice-probe.mjs`), not from the docs.

@@ -332,6 +332,11 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
   // sounds). This also attaches initAudioOnFirstClick's mousedown listener,
   // so the first Play gesture registers the worklet on the right context.
   await strudel.initStrudel();
+  // @strudel/web 1.4: initStrudel's webaudioRepl calls
+  // setAudioContext(getAudioContext()), which closes the context it just
+  // got — so the first-click initAudio would resume a closed context.
+  // Re-open a fresh context; the first Play gesture then resumes it.
+  strudel.setAudioContext(new AudioContext());
   // Register the offline synthesized bank (kick, snare, hats, bass, sub)
   // through the engine's own registerSound API (see bank.ts).
   registerBank(strudel as unknown as BankEngine);

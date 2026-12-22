@@ -29,7 +29,7 @@ function instruction(phrase: string): string {
 	while (i < bundle.length) {
 		const c = bundle[i];
 		if (c === "\\") {
-			out += bundle[i] + bundle[i + 1];
+			out += bundle[i]! + bundle[i + 1]!;
 			i += 2;
 			continue;
 		}
@@ -68,6 +68,24 @@ describe("agent instructions: presenting a verified block", () => {
 		assert.match(text, /fix the line and re-verify/);
 		// Playback is the learner pressing Play, never the tool.
 		assert.match(text, /Never claim you played it for them/);
+	});
+
+	it("bans sine/cosine .range() as a filter argument (frozen cutoff)", () => {
+		const text = instruction("SILENT TRAPS");
+		assert.match(text, /sine\.range\(200, 4000\)/);
+		assert.match(text, /cutoff does NOT move/);
+		assert.match(text, /@strudel\/web 1\.4\.0/);
+		// Verified sweep forms are taught instead of the bare signal pattern.
+		assert.match(text, /sine\.segment\(16\)\.range\(200, 4000\)/);
+		assert.match(text, /\.lfo\(\)/);
+	});
+
+	it("teaches continuous vs stepped and the lfo params", () => {
+		const text = instruction("CONTINUOUS vs STEPPED");
+		assert.match(text, /sampled ONCE PER EVENT/);
+		assert.match(text, /\.seg\(16\)/);
+		assert.match(text, /depthabs/);
+		assert.match(text, /dcoffset/);
 	});
 
 	it("keeps the presentation step out of the verification sentence", () => {

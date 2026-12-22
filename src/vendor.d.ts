@@ -12,6 +12,7 @@ declare module "@strudel/web" {
     audioDeviceName?: string;
     multiChannelOrbits?: boolean;
   }): Promise<unknown>;
+  export function setAudioContext(context: AudioContext): AudioContext;
   export function loadWorklets(): Promise<unknown>;
   export function initAudioOnFirstClick(): Promise<unknown>;
 }
